@@ -7,6 +7,7 @@ import com.davivienda.taskflow.infrastructure.adapter.out.persistence.repository
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,5 +40,12 @@ public class UserRepositoryAdapter implements UserRepositoryPort {
     @Override
     public boolean existsByEmail(String email) {
         return jpaRepository.existsByEmail(email);
+    }
+
+    @Override
+    public List<User> searchByNameOrEmail(String query) {
+        return jpaRepository.searchByNameOrEmail(query).stream()
+                .map(mapper::toDomain)
+                .toList();
     }
 }

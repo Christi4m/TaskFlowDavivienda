@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   FlatList,
   Alert,
+  TextInput,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,8 +15,8 @@ import { Ionicons } from "@expo/vector-icons";
 
 import { AppLayout } from "../../../../src/layouts";
 import { Button, Dialog, Input } from "../../../../src/components";
-import { projectService } from "../../../../src/services";
-import type { ProjectMember } from "../../../../src/models";
+import { projectService, userService } from "../../../../src/services";
+import type { ProjectMember, UserSearchResult } from "../../../../src/models";
 import {
   Colors,
   Typography,
@@ -29,7 +30,12 @@ export default function ProjectDetailScreen() {
   const queryClient = useQueryClient();
 
   const [showAddMember, setShowAddMember] = useState(false);
-  const [memberUserId, setMemberUserId] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<UserSearchResult | null>(
+    null,
+  );
 
   const {
     data: project,
@@ -59,8 +65,7 @@ export default function ProjectDetailScreen() {
       projectService.addMember(id!, { userId, role: "PROJECT_MEMBER" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["project-members", id] });
-      setShowAddMember(false);
-      setMemberUserId("");
+      closeAddMemberModal();
     },
     onError: (err: any) => {
       Alert.alert(
@@ -69,6 +74,41 @@ export default function ProjectDetailScreen() {
       );
     },
   });
+
+  // ── Búsqueda de usuarios ─────────────────
+  const searchTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
+  function handleSearchChange(text: string) {
+    setSearchQuery(text);
+    setSelectedUser(null);
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    if (text.trim().length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    searchTimeoutRef.current = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const results = await userService.searchUsers(text);
+        // Filtrar usuarios que ya son miembros
+        const memberUserIds = new Set(members.map((m) => m.userId));
+        setSearchResults(results.filter((u) => !memberUserIds.has(u.id)));
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 400);
+  }
+
+  function closeAddMemberModal() {
+    setShowAddMember(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    setSelectedUser(null);
+  }
 
   const removeMemberMutation = useMutation({
     mutationFn: (memberId: string) =>
@@ -290,35 +330,118 @@ export default function ProjectDetailScreen() {
         )}
       </View>
 
-      {/* Modal agregar miembro */}
+      {/* Modal agregar miembro con búsqueda */}
       <Dialog
         visible={showAddMember}
         title="Agregar Miembro"
-        confirmLabel={addMemberMutation.isPending ? "Agregando..." : "Agregar"}
+        confirmLabel={
+          addMemberMutation.isPending ? "Agregando..." : "Agregar"
+        }
         onConfirm={() => {
-          if (!memberUserId.trim()) {
-            Alert.alert("Error", "El ID del usuario es requerido");
+          if (!selectedUser) {
+            Alert.alert("Error", "Selecciona un usuario primero");
             return;
           }
-          addMemberMutation.mutate(memberUserId.trim());
+          addMemberMutation.mutate(selectedUser.id);
         }}
-        onCancel={() => {
-          setShowAddMember(false);
-          setMemberUserId("");
-        }}
-        onClose={() => {
-          setShowAddMember(false);
-          setMemberUserId("");
-        }}
+        onCancel={closeAddMemberModal}
+        onClose={closeAddMemberModal}
       >
-        <Input
-          label="ID del usuario (UUID)"
-          placeholder="ej: 550e8400-e29b-41d4-a716..."
-          value={memberUserId}
-          onChangeText={setMemberUserId}
-          leftIcon="person-outline"
-          autoCapitalize="none"
-        />
+        <View style={styles.searchContainer}>
+          {/* Barra de búsqueda */}
+          <View style={styles.searchBar}>
+            <Ionicons name="search" size={18} color={Colors.textMuted} />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={handleSearchChange}
+              placeholder="Buscar por nombre o email..."
+              placeholderTextColor={Colors.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity
+                onPress={() => handleSearchChange("")}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Ionicons
+                  name="close-circle"
+                  size={18}
+                  color={Colors.textMuted}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Usuario seleccionado */}
+          {selectedUser && (
+            <View style={styles.selectedUserBanner}>
+              <View style={styles.memberAvatar}>
+                <Text style={styles.memberInitial}>
+                  {selectedUser.firstName.charAt(0).toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.memberName}>
+                  {selectedUser.firstName} {selectedUser.lastName}
+                </Text>
+                <Text style={styles.memberEmail}>{selectedUser.email}</Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedUser(null)}>
+                <Ionicons name="close" size={18} color={Colors.textMuted} />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Resultados */}
+          {!selectedUser && searching && (
+            <ActivityIndicator
+              size="small"
+              color={Colors.primary}
+              style={{ marginTop: Spacing.md }}
+            />
+          )}
+
+          {!selectedUser &&
+            !searching &&
+            searchQuery.length >= 2 &&
+            searchResults.length === 0 && (
+              <Text style={styles.noResults}>
+                No se encontraron usuarios
+              </Text>
+            )}
+
+          {!selectedUser && searchResults.length > 0 && (
+            <FlatList
+              data={searchResults}
+              keyExtractor={(u) => u.id}
+              style={{ maxHeight: 200, marginTop: Spacing.sm }}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  style={styles.searchResultRow}
+                  onPress={() => {
+                    setSelectedUser(item);
+                    setSearchResults([]);
+                  }}
+                >
+                  <View style={styles.searchResultAvatar}>
+                    <Text style={styles.memberInitial}>
+                      {item.firstName.charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.memberName}>
+                      {item.firstName} {item.lastName}
+                    </Text>
+                    <Text style={styles.memberEmail}>{item.email}</Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+            />
+          )}
+        </View>
       </Dialog>
     </AppLayout>
   );
@@ -450,5 +573,59 @@ const styles = StyleSheet.create({
   roleText: {
     ...Typography.caption,
     fontWeight: "600",
+  },
+  searchContainer: {
+    gap: Spacing.xs,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 8,
+    gap: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  searchInput: {
+    flex: 1,
+    ...Typography.body,
+    color: Colors.textPrimary,
+    padding: 0,
+  },
+  selectedUserBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.primary + "10",
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
+    borderWidth: 1,
+    borderColor: Colors.primary + "30",
+  },
+  searchResultRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.xs,
+    gap: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  searchResultAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.textMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  noResults: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+    textAlign: "center",
+    paddingVertical: Spacing.lg,
   },
 });

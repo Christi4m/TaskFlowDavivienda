@@ -12,7 +12,10 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/users")
@@ -31,5 +34,15 @@ public class UserController {
         
         var response = userService.getCurrentUser(userDetails.getUserId());
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/search")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Search users by name or email")
+    public ResponseEntity<List<UserResponse>> searchUsers(
+            @RequestParam("q") String query) {
+        
+        var results = userService.searchUsers(query);
+        return ResponseEntity.ok(results);
     }
 }

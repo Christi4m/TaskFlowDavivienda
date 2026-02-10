@@ -25,8 +25,13 @@ import Animated, {
 
 import { AppLayout } from "../../../../src/layouts";
 import { Dialog, Input, Button } from "../../../../src/components";
-import { taskService } from "../../../../src/services";
-import type { Task, BoardColumn, TaskPriority } from "../../../../src/models";
+import { taskService, projectService } from "../../../../src/services";
+import type {
+  Task,
+  BoardColumn,
+  TaskPriority,
+  ProjectMember,
+} from "../../../../src/models";
 import {
   Colors,
   Typography,
@@ -49,12 +54,16 @@ const COLUMN_GAP = 8;
 // ─── Tarjeta arrastreable ─────────────────────────────────
 function DraggableTaskCard({
   task,
+  assigneeName,
   onDragStart,
   onDragEnd,
+  onPress,
 }: {
   task: Task;
+  assigneeName: string | null;
   onDragStart: (task: Task, absoluteY: number) => void;
   onDragEnd: (task: Task, absoluteX: number) => void;
+  onPress: (task: Task) => void;
 }) {
   const priorityColor =
     Colors.priority[
@@ -64,13 +73,14 @@ function DraggableTaskCard({
   const isActive = useSharedValue(false);
   const scale = useSharedValue(1);
   const opacity = useSharedValue(1);
-
   const lastAbsX = useSharedValue(0);
+  const hasMoved = useSharedValue(false);
 
   const longPressGesture = Gesture.LongPress()
     .minDuration(300)
     .onStart((_e) => {
       isActive.value = true;
+      hasMoved.value = false;
       scale.value = withSpring(1.05);
       opacity.value = withTiming(0.6);
       runOnJS(onDragStart)(task, 0);
@@ -80,6 +90,9 @@ function DraggableTaskCard({
     .activateAfterLongPress(300)
     .onUpdate((e) => {
       lastAbsX.value = e.absoluteX;
+      if (Math.abs(e.translationX) > 10 || Math.abs(e.translationY) > 10) {
+        hasMoved.value = true;
+      }
     })
     .onEnd((_e) => {
       scale.value = withSpring(1);
@@ -93,7 +106,14 @@ function DraggableTaskCard({
       isActive.value = false;
     });
 
-  const composed = Gesture.Simultaneous(longPressGesture, panGesture);
+  const tapGesture = Gesture.Tap().onEnd(() => {
+    runOnJS(onPress)(task);
+  });
+
+  const composed = Gesture.Race(
+    Gesture.Simultaneous(longPressGesture, panGesture),
+    tapGesture,
+  );
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -130,6 +150,27 @@ function DraggableTaskCard({
               })}
             </Text>
           )}
+          {assigneeName ? (
+            <View style={styles.assigneeBadge}>
+              <View style={styles.assigneeAvatar}>
+                <Text style={styles.assigneeInitial}>
+                  {assigneeName.charAt(0).toUpperCase()}
+                </Text>
+              </View>
+              <Text style={styles.assigneeText} numberOfLines={1}>
+                {assigneeName}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.unassignedBadge}>
+              <Ionicons
+                name="person-outline"
+                size={12}
+                color={Colors.textMuted}
+              />
+              <Text style={styles.unassignedText}>Sin asignar</Text>
+            </View>
+          )}
         </View>
       </Animated.View>
     </GestureDetector>
@@ -140,17 +181,27 @@ function DraggableTaskCard({
 function KanbanColumnView({
   column,
   tasks,
+  members,
   isDropTarget,
   onDragStart,
   onDragEnd,
+  onTaskPress,
 }: {
   column: BoardColumn;
   tasks: Task[];
+  members: ProjectMember[];
   isDropTarget: boolean;
   onDragStart: (task: Task, absoluteY: number) => void;
   onDragEnd: (task: Task, absoluteX: number) => void;
+  onTaskPress: (task: Task) => void;
 }) {
   const columnColor = column.color || Colors.primary;
+
+  function getAssigneeName(assigneeId: string | null): string | null {
+    if (!assigneeId) return null;
+    const member = members.find((m) => m.userId === assigneeId);
+    return member?.userFullName ?? null;
+  }
 
   return (
     <View
@@ -177,8 +228,10 @@ function KanbanColumnView({
         renderItem={({ item }) => (
           <DraggableTaskCard
             task={item}
+            assigneeName={getAssigneeName(item.assigneeId)}
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
+            onPress={onTaskPress}
           />
         )}
         contentContainerStyle={styles.columnList}
@@ -214,6 +267,11 @@ export default function KanbanScreen() {
     null,
   );
 
+  // ── Estado modal edición ─────────────────
+  const [editTask, setEditTask] = useState<Task | null>(null);
+  const [editAssigneeId, setEditAssigneeId] = useState<string | null>(null);
+  const [editColumnId, setEditColumnId] = useState<string>("");
+
   // ── Queries ──────────────────────────────
   const { data: columns = [], isLoading: columnsLoading } = useQuery({
     queryKey: ["columns", id],
@@ -232,6 +290,13 @@ export default function KanbanScreen() {
   });
 
   const sortedColumns = [...columns].sort((a, b) => a.position - b.position);
+
+  // ── Query miembros del proyecto ──────────
+  const { data: members = [] } = useQuery({
+    queryKey: ["project-members", id],
+    queryFn: () => projectService.getMembers(id!),
+    enabled: !!id,
+  });
 
   // ── Mutation crear tarea ─────────────────
   const createTaskMutation = useMutation({
@@ -284,6 +349,26 @@ export default function KanbanScreen() {
     },
   });
 
+  // ── Mutation editar tarea ────────────────
+  const updateTaskMutation = useMutation({
+    mutationFn: ({
+      taskId,
+      body,
+    }: {
+      taskId: string;
+      body: Parameters<typeof taskService.updateTask>[2];
+    }) => taskService.updateTask(id!, taskId, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["tasks", id] });
+    },
+    onError: (err: any) => {
+      Alert.alert(
+        "Error",
+        err?.response?.data?.message || "No se pudo actualizar la tarea",
+      );
+    },
+  });
+
   // ── Drag handlers ────────────────────────
   function handleDragStart(task: Task) {
     setDraggingTask(task);
@@ -327,6 +412,46 @@ export default function KanbanScreen() {
     setTaskTitle("");
     setTaskDesc("");
     setFormErrors({});
+  }
+
+  // ── Edit modal handlers ──────────────────
+  function openEditModal(task: Task) {
+    setEditTask(task);
+    setEditAssigneeId(task.assigneeId);
+    setEditColumnId(task.columnId);
+  }
+
+  function closeEditModal() {
+    setEditTask(null);
+    setEditAssigneeId(null);
+    setEditColumnId("");
+  }
+
+  function handleSaveEdit() {
+    if (!editTask) return;
+
+    // 1. Actualizar assignee (y campos obligatorios title/priority)
+    updateTaskMutation.mutate({
+      taskId: editTask.id,
+      body: {
+        title: editTask.title,
+        description: editTask.description || undefined,
+        priority: editTask.priority,
+        assigneeId: editAssigneeId,
+      },
+    });
+
+    // 2. Si cambió de columna, mover
+    if (editColumnId && editColumnId !== editTask.columnId) {
+      const tasksInTarget = tasks.filter((t) => t.columnId === editColumnId);
+      moveTaskMutation.mutate({
+        taskId: editTask.id,
+        targetColumnId: editColumnId,
+        newPosition: tasksInTarget.length,
+      });
+    }
+
+    closeEditModal();
   }
 
   function handleCreateTask() {
@@ -424,6 +549,7 @@ export default function KanbanScreen() {
               key={column.id}
               column={column}
               tasks={tasks.filter((t) => t.columnId === column.id)}
+              members={members}
               isDropTarget={
                 draggingTask !== null &&
                 draggingTask.columnId !== column.id &&
@@ -431,6 +557,7 @@ export default function KanbanScreen() {
               }
               onDragStart={handleDragStart}
               onDragEnd={handleDragEnd}
+              onTaskPress={openEditModal}
             />
           ))}
         </ScrollView>
@@ -546,6 +673,146 @@ export default function KanbanScreen() {
             </>
           )}
         </View>
+      </Dialog>
+
+      {/* ── Modal editar tarea ─────────────────── */}
+      <Dialog
+        visible={editTask !== null}
+        title="Editar Tarea"
+        confirmLabel={
+          updateTaskMutation.isPending ? "Guardando..." : "Guardar"
+        }
+        onConfirm={handleSaveEdit}
+        onCancel={closeEditModal}
+        onClose={closeEditModal}
+      >
+        {editTask && (
+          <View style={styles.formContainer}>
+            {/* Info de la tarea */}
+            <View style={styles.editTaskInfo}>
+              <View
+                style={[
+                  styles.priorityDot,
+                  {
+                    backgroundColor:
+                      Colors.priority[
+                        editTask.priority.toLowerCase() as keyof typeof Colors.priority
+                      ] ?? Colors.textMuted,
+                  },
+                ]}
+              />
+              <Text style={styles.editTaskTitle} numberOfLines={2}>
+                {editTask.title}
+              </Text>
+            </View>
+
+            {/* Selector de asignado */}
+            <Text style={styles.fieldLabel}>Asignado</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.priorityRow}
+            >
+              <TouchableOpacity
+                style={[
+                  styles.assigneeChip,
+                  editAssigneeId === null && {
+                    backgroundColor: Colors.textMuted + "20",
+                    borderColor: Colors.textMuted,
+                  },
+                ]}
+                onPress={() => setEditAssigneeId(null)}
+              >
+                <Ionicons
+                  name="person-outline"
+                  size={14}
+                  color={
+                    editAssigneeId === null
+                      ? Colors.textPrimary
+                      : Colors.textMuted
+                  }
+                />
+                <Text
+                  style={[
+                    styles.priorityChipText,
+                    editAssigneeId === null && { color: Colors.textPrimary },
+                  ]}
+                >
+                  Sin asignar
+                </Text>
+              </TouchableOpacity>
+              {members.map((m) => (
+                <TouchableOpacity
+                  key={m.userId}
+                  style={[
+                    styles.assigneeChip,
+                    editAssigneeId === m.userId && {
+                      backgroundColor: Colors.primary + "20",
+                      borderColor: Colors.primary,
+                    },
+                  ]}
+                  onPress={() => setEditAssigneeId(m.userId)}
+                >
+                  <View style={styles.chipAvatar}>
+                    <Text style={styles.chipAvatarText}>
+                      {m.userFullName?.charAt(0)?.toUpperCase() ?? "?"}
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.priorityChipText,
+                      editAssigneeId === m.userId && {
+                        color: Colors.primary,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {m.userFullName}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            {/* Selector de columna (estado) */}
+            <Text style={styles.fieldLabel}>Estado (Columna)</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.priorityRow}
+            >
+              {sortedColumns.map((col) => (
+                <TouchableOpacity
+                  key={col.id}
+                  style={[
+                    styles.columnChip,
+                    editColumnId === col.id && {
+                      backgroundColor: (col.color || Colors.primary) + "20",
+                      borderColor: col.color || Colors.primary,
+                    },
+                  ]}
+                  onPress={() => setEditColumnId(col.id)}
+                >
+                  <View
+                    style={[
+                      styles.priorityChipDot,
+                      { backgroundColor: col.color || Colors.primary },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.priorityChipText,
+                      editColumnId === col.id && {
+                        color: col.color || Colors.primary,
+                      },
+                    ]}
+                  >
+                    {col.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
       </Dialog>
     </AppLayout>
   );
@@ -724,5 +991,78 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.border,
     backgroundColor: Colors.background,
+  },
+  assigneeBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  assigneeAvatar: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: Colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  assigneeInitial: {
+    color: "#FFF",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  assigneeText: {
+    ...Typography.caption,
+    color: Colors.textSecondary,
+    maxWidth: 100,
+  },
+  unassignedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  unassignedText: {
+    ...Typography.caption,
+    color: Colors.textMuted,
+    fontSize: 11,
+  },
+  editTaskInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.sm,
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+    marginBottom: Spacing.xs,
+  },
+  editTaskTitle: {
+    ...Typography.body,
+    fontWeight: "600",
+    color: Colors.textPrimary,
+    flex: 1,
+  },
+  assigneeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+    maxWidth: 160,
+  },
+  chipAvatar: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipAvatarText: {
+    color: "#FFF",
+    fontSize: 10,
+    fontWeight: "700",
   },
 });
