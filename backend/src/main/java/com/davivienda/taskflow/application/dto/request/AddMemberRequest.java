@@ -1,0 +1,22 @@
+package com.davivienda.taskflow.application.dto.request;
+
+import com.davivienda.taskflow.domain.enums.ProjectRole;
+import jakarta.validation.constraints.NotNull;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.UUID;
+
+@Data
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+public class AddMemberRequest {
+    @NotNull(message = "User ID is required")
+    private UUID userId;
+
+    @NotNull(message = "Role is required")
+    private ProjectRole role;
+}

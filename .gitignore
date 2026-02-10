@@ -1,0 +1,28 @@
+# IDE
+.idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+sustentacion/
+# Java/Maven
+target/
+.mvn/
+mvnw
+mvnw.cmd
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+*.env
+
+# Docker
+postgres_data/

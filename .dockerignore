@@ -1,0 +1,12 @@
+.git/
+.gitignore
+*.md
+.env
+*.log
+node_modules/
+mobile/
+frontend/
+docs/
+*.txt
+.vscode/
+.idea/
