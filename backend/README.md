@@ -1,20 +1,22 @@
-# TaskFlow Backend
+# TaskFlow Backend — API REST con Arquitectura Hexagonal
 
-API REST para gestión de proyectos estilo Kanban construida con **Spring Boot 3** y arquitectura hexagonal.
+> API REST para gestión de proyectos estilo Kanban construida con **Java 17**, **Spring Boot 3** y **arquitectura hexagonal (Ports & Adapters)**.
 
 ---
 
-## 📋 Tabla de Contenidos
+## 📑 Tabla de Contenidos
 
 - [Arquitectura](#-arquitectura)
 - [Tecnologías](#-tecnologías)
 - [Estructura del Proyecto](#-estructura-del-proyecto)
+- [Modelo de Datos](#-modelo-de-datos)
 - [Configuración](#-configuración)
 - [Ejecución](#-ejecución)
 - [Pruebas](#-pruebas)
 - [API Endpoints](#-api-endpoints)
-- [Base de Datos](#-base-de-datos)
 - [Seguridad](#-seguridad)
+- [Patrones de Diseño](#-patrones-de-diseño)
+- [Reglas de Negocio](#-reglas-de-negocio)
 
 ---
 
@@ -22,11 +24,7 @@ API REST para gestión de proyectos estilo Kanban construida con **Spring Boot 3
 
 ### Arquitectura Hexagonal (Ports & Adapters)
 
-El proyecto implementa **arquitectura hexagonal** para lograr:
-- ✅ Independencia de frameworks
-- ✅ Testabilidad completa
-- ✅ Separación de responsabilidades
-- ✅ Fácil mantenimiento y escalabilidad
+El proyecto implementa **arquitectura hexagonal** para lograr independencia de frameworks, testabilidad completa y separación clara de responsabilidades.
 
 ```
 ┌─────────────────────────────────────────────────────────┐
@@ -44,19 +42,19 @@ El proyecto implementa **arquitectura hexagonal** para lograr:
     ┌────────▼────────┐              ┌───────▼─────────┐
     │   Domain Layer  │              │  Infrastructure │
     │                 │              │      Layer      │
+    │  ┌───────────┐  │              │  ┌───────────┐  │
+    │  │  Entities │  │              │  │PostgreSQL │  │
+    │  │  (Models) │  │              │  │  (JPA)    │  │
+    │  └───────────┘  │              │  └───────────┘  │
+    │  ┌───────────┐  │              │  ┌───────────┐  │
+    │  │   Enums   │  │              │  │   REST    │  │
+    │  │  (Types)  │  │              │  │Controllers│  │
+    │  └───────────┘  │              │  └───────────┘  │
+    │  ┌───────────┐  │              │  ┌───────────┐  │
+    │  │Exceptions │  │              │  │    JWT    │  │
+    │  │ (Custom)  │  │              │  │  Security │  │
+    │  └───────────┘  │              │  └───────────┘  │
     │  ┌───────────┐  │              │                 │
-    │  │  Entities │  │              │  ┌───────────┐  │
-    │  │  (Models) │  │              │  │PostgreSQL │  │
-    │  └───────────┘  │              │  │  (JPA)    │  │
-    │  ┌───────────┐  │              │  └───────────┘  │
-    │  │   Enums   │  │              │  ┌───────────┐  │
-    │  │  (Types)  │  │              │  │   REST    │  │
-    │  └───────────┘  │              │  │Controllers│  │
-    │  ┌───────────┐  │              │  └───────────┘  │
-    │  │Exceptions │  │              │  ┌───────────┐  │
-    │  │ (Custom)  │  │              │  │    JWT    │  │
-    │  └───────────┘  │              │  │  Security │  │
-    │  ┌───────────┐  │              │  └───────────┘  │
     │  │   Ports   │  │              │                 │
     │  │(Input/Out)│  │              │                 │
     │  └───────────┘  │              │                 │
@@ -65,76 +63,58 @@ El proyecto implementa **arquitectura hexagonal** para lograr:
 
 ### Capas del Sistema
 
-#### 1. **Domain Layer** (`domain/`)
-Núcleo de la aplicación, independiente de frameworks.
+#### 1. Domain Layer (`domain/`)
+Núcleo de la aplicación, **cero dependencias de frameworks**.
 
-- **Models:** Entidades de negocio (User, Project, Task, etc.)
-- **Enums:** Tipos constantes (GlobalRole, ProjectRole, TaskPriority)
-- **Exceptions:** Excepciones personalizadas (ResourceNotFoundException, ForbiddenException)
-- **Ports:** Interfaces que definen contratos
-  - **Input Ports:** Casos de uso (interfaces de servicios)
-  - **Output Ports:** Repositorios (interfaces para persistencia)
+- **Models**: Entidades de negocio (User, Project, Task, BoardColumn, Label, ProjectMember, RefreshToken)
+- **Enums**: Tipos constantes (GlobalRole, ProjectRole, TaskPriority, ProjectStatus)
+- **Exceptions**: Excepciones personalizadas (ResourceNotFoundException, ForbiddenException, DuplicateResourceException, UnauthorizedException)
+- **Ports**:
+  - **Input Ports** (`port/in/`): Interfaces de casos de uso (AuthUseCase, ProjectUseCase, TaskUseCase, etc.)
+  - **Output Ports** (`port/out/`): Interfaces de repositorios (UserRepositoryPort, ProjectRepositoryPort, etc.)
 
-#### 2. **Application Layer** (`application/`)
-Lógica de negocio y casos de uso.
+#### 2. Application Layer (`application/`)
+Implementación de la lógica de negocio.
 
-- **Services:** Implementación de la lógica de negocio
-  - `AuthService` - Autenticación y autorización
-  - `ProjectService` - Gestión de proyectos
-  - `TaskService` - Gestión de tareas
-  - `ColumnService` - Gestión de columnas Kanban
-  - `LabelService` - Gestión de etiquetas
-- **DTOs:** Objetos de transferencia de datos
-  - Request: Entrada desde clientes
-  - Response: Salida hacia clientes
-- **Mappers:** Conversión entre entidades y DTOs
+- **Services**: 5 servicios implementando los use cases
+  - `AuthService` — Registro, login, refresh token, logout
+  - `ProjectService` — CRUD de proyectos + gestión de miembros
+  - `TaskService` — CRUD de tareas + drag & drop + asignación
+  - `ColumnService` — Columnas Kanban personalizables
+  - `LabelService` — Etiquetas con asignación N:N a tareas
+- **DTOs**: Request y Response separados de las entidades de dominio
+- **Mappers**: Conversión Domain ↔ DTO
 
-#### 3. **Infrastructure Layer** (`infrastructure/`)
+#### 3. Infrastructure Layer (`infrastructure/`)
 Adaptadores para tecnologías externas.
 
-- **Adapters:**
-  - **In (REST):** Controladores HTTP
-  - **Out (Persistence):** Implementaciones JPA de repositorios
-- **Config:** Configuración de Spring (Security, CORS, etc.)
-- **Security:** JWT, filtros, autenticación
+- **Adapters In (REST)**: Controladores HTTP (`AuthController`, `ProjectController`, etc.)
+- **Adapters Out (Persistence)**: Implementaciones JPA de repositorios, entities, mappers
+- **Config**: SecurityConfig, CorsConfig, OpenApiConfig, ApplicationConfig
+- **Security**: JwtService, JwtAuthenticationFilter, CustomUserDetailsService
+- **Exception**: GlobalExceptionHandler con respuestas de error estandarizadas
 
 ---
 
 ## 🚀 Tecnologías
 
-### Core Framework
-- **Java 17** - Lenguaje de programación
-- **Spring Boot 3.2.x** - Framework principal
-- **Maven** - Gestión de dependencias
-
-### Spring Ecosystem
-- **Spring Web** - REST API
-- **Spring Data JPA** - Persistencia
-- **Spring Security 6** - Autenticación y autorización
-- **Spring Validation** - Validación de datos
-
-### Base de Datos
-- **PostgreSQL 16** - Base de datos relacional
-- **Flyway** - Migraciones de BD (opcional)
-
-### Seguridad
-- **JWT (JSON Web Tokens)** - Autenticación stateless
-- **BCrypt** - Hash de contraseñas
-- **JJWT 0.12.x** - Librería JWT
-
-### Testing
-- **JUnit 5** - Framework de testing
-- **Mockito** - Mocking de dependencias
-- **AssertJ** - Aserciones fluidas
-- **Spring Test** - Utilidades de testing
-
-### Utilidades
-- **Lombok** - Reducción de boilerplate
-- **Jackson** - Serialización JSON
-
-### Containerización
-- **Docker** - Contenedores
-- **Docker Compose** - Orquestación
+| Categoría | Tecnología | Propósito |
+|-----------|-----------|-----------|
+| **Core** | Java 17 | Lenguaje de programación |
+| **Framework** | Spring Boot 3.2.x | Framework principal |
+| **Web** | Spring Web | API REST |
+| **Persistencia** | Spring Data JPA + Hibernate | ORM y acceso a datos |
+| **Seguridad** | Spring Security 6 | Autenticación y autorización |
+| **Validación** | Bean Validation (`@Valid`) | Validación de inputs |
+| **Base de datos** | PostgreSQL 16 | BD relacional |
+| **JWT** | JJWT 0.12.x | Tokens de autenticación |
+| **Hashing** | BCrypt | Cifrado de contraseñas |
+| **Testing** | JUnit 5 + Mockito + AssertJ | Pruebas unitarias |
+| **Utilidades** | Lombok | Reducción de boilerplate |
+| **Serialización** | Jackson | JSON |
+| **Documentación** | Swagger / OpenAPI | API docs |
+| **Contenedores** | Docker (multi-stage) | Imagen optimizada |
+| **Build** | Maven 3.8+ | Gestión de dependencias |
 
 ---
 
@@ -145,29 +125,8 @@ backend/
 ├── src/
 │   ├── main/
 │   │   ├── java/com/davivienda/taskflow/
-│   │   │   ├── application/              # Capa de aplicación
-│   │   │   │   ├── dto/
-│   │   │   │   │   ├── request/          # DTOs de entrada
-│   │   │   │   │   └── response/         # DTOs de salida
-│   │   │   │   ├── mapper/               # Conversores
-│   │   │   │   └── service/              # Servicios (lógica de negocio)
-│   │   │   │       ├── AuthService.java
-│   │   │   │       ├── ProjectService.java
-│   │   │   │       ├── TaskService.java
-│   │   │   │       ├── ColumnService.java
-│   │   │   │       └── LabelService.java
-│   │   │   │
-│   │   │   ├── domain/                   # Capa de dominio
-│   │   │   │   ├── enums/                # Enumeraciones
-│   │   │   │   │   ├── GlobalRole.java
-│   │   │   │   │   ├── ProjectRole.java
-│   │   │   │   │   ├── ProjectStatus.java
-│   │   │   │   │   └── TaskPriority.java
-│   │   │   │   ├── exception/            # Excepciones personalizadas
-│   │   │   │   │   ├── ResourceNotFoundException.java
-│   │   │   │   │   ├── ForbiddenException.java
-│   │   │   │   │   └── DuplicateResourceException.java
-│   │   │   │   ├── model/                # Entidades de dominio
+│   │   │   ├── domain/                        # 🔶 DOMINIO (sin dependencias)
+│   │   │   │   ├── model/                     #   Entidades de negocio
 │   │   │   │   │   ├── User.java
 │   │   │   │   │   ├── Project.java
 │   │   │   │   │   ├── Task.java
@@ -175,58 +134,147 @@ backend/
 │   │   │   │   │   ├── Label.java
 │   │   │   │   │   ├── ProjectMember.java
 │   │   │   │   │   └── RefreshToken.java
-│   │   │   │   └── port/                 # Interfaces (contratos)
-│   │   │   │       ├── in/               # Input ports (casos de uso)
-│   │   │   │       └── out/              # Output ports (repositorios)
+│   │   │   │   ├── enums/                     #   Enumeraciones
+│   │   │   │   │   ├── GlobalRole.java        #     ADMIN, MEMBER
+│   │   │   │   │   ├── ProjectRole.java       #     PROJECT_ADMIN, PROJECT_MEMBER
+│   │   │   │   │   ├── ProjectStatus.java     #     ACTIVE, ARCHIVED
+│   │   │   │   │   └── TaskPriority.java      #     LOW, MEDIUM, HIGH, URGENT
+│   │   │   │   ├── exception/                 #   Excepciones personalizadas
+│   │   │   │   │   ├── DomainException.java
+│   │   │   │   │   ├── ResourceNotFoundException.java
+│   │   │   │   │   ├── DuplicateResourceException.java
+│   │   │   │   │   ├── ForbiddenException.java
+│   │   │   │   │   └── UnauthorizedException.java
+│   │   │   │   └── port/                      #   Puertos (interfaces/contratos)
+│   │   │   │       ├── in/                    #     Input ports (use cases)
+│   │   │   │       │   ├── AuthUseCase.java
+│   │   │   │       │   ├── ProjectUseCase.java
+│   │   │   │       │   ├── TaskUseCase.java
+│   │   │   │       │   ├── BoardColumnUseCase.java
+│   │   │   │       │   └── LabelUseCase.java
+│   │   │   │       └── out/                   #     Output ports (repositorios)
 │   │   │   │           ├── UserRepositoryPort.java
 │   │   │   │           ├── ProjectRepositoryPort.java
 │   │   │   │           ├── TaskRepositoryPort.java
-│   │   │   │           └── ...
+│   │   │   │           ├── BoardColumnRepositoryPort.java
+│   │   │   │           ├── LabelRepositoryPort.java
+│   │   │   │           ├── ProjectMemberRepositoryPort.java
+│   │   │   │           └── RefreshTokenRepositoryPort.java
 │   │   │   │
-│   │   │   └── infrastructure/           # Capa de infraestructura
+│   │   │   ├── application/                   # 🔷 APLICACIÓN (lógica de negocio)
+│   │   │   │   ├── service/                   #   Implementación de use cases
+│   │   │   │   │   ├── AuthService.java
+│   │   │   │   │   ├── ProjectService.java
+│   │   │   │   │   ├── TaskService.java
+│   │   │   │   │   ├── ColumnService.java
+│   │   │   │   │   └── LabelService.java
+│   │   │   │   ├── dto/                       #   Data Transfer Objects
+│   │   │   │   │   ├── request/               #     DTOs de entrada
+│   │   │   │   │   └── response/              #     DTOs de salida
+│   │   │   │   └── mapper/                    #   Conversores Domain ↔ DTO
+│   │   │   │
+│   │   │   └── infrastructure/                # 🔶 INFRAESTRUCTURA (adaptadores)
 │   │   │       ├── adapter/
-│   │   │       │   ├── in/               # Adaptadores de entrada
-│   │   │       │   │   └── rest/         # Controladores REST
-│   │   │       │   │       ├── AuthController.java
-│   │   │       │   │       ├── ProjectController.java
-│   │   │       │   │       ├── TaskController.java
-│   │   │       │   │       └── ...
-│   │   │       │   └── out/              # Adaptadores de salida
-│   │   │       │       └── persistence/  # JPA Repositories
-│   │   │       │           ├── JpaUserRepository.java
-│   │   │       │           ├── UserRepositoryAdapter.java
-│   │   │       │           └── ...
-│   │   │       ├── config/               # Configuración
+│   │   │       │   ├── in/rest/               #   Controllers REST
+│   │   │       │   │   ├── AuthController.java
+│   │   │       │   │   ├── ProjectController.java
+│   │   │       │   │   ├── TaskController.java
+│   │   │       │   │   ├── BoardColumnController.java
+│   │   │       │   │   ├── LabelController.java
+│   │   │       │   │   └── AdminController.java
+│   │   │       │   └── out/persistence/       #   JPA Repositories + Entities
+│   │   │       │       ├── entity/            #     Entidades JPA (@Entity)
+│   │   │       │       ├── repository/        #     Spring Data JPA Repos
+│   │   │       │       ├── mapper/            #     Entity ↔ Domain mappers
+│   │   │       │       └── adapter/           #     Port implementations
+│   │   │       ├── config/                    #   Configuraciones Spring
 │   │   │       │   ├── SecurityConfig.java
 │   │   │       │   ├── CorsConfig.java
+│   │   │       │   ├── OpenApiConfig.java
 │   │   │       │   └── ApplicationConfig.java
-│   │   │       └── security/             # Seguridad JWT
-│   │   │           ├── JwtService.java
-│   │   │           ├── JwtAuthFilter.java
-│   │   │           └── CustomUserDetailsService.java
+│   │   │       ├── security/                  #   JWT y autenticación
+│   │   │       │   ├── JwtService.java
+│   │   │       │   ├── JwtAuthenticationFilter.java
+│   │   │       │   └── CustomUserDetailsService.java
+│   │   │       └── exception/                 #   Manejo global de errores
+│   │   │           ├── GlobalExceptionHandler.java
+│   │   │           └── ErrorResponse.java
 │   │   │
 │   │   └── resources/
-│   │       └── application.properties    # Configuración de la app
+│   │       └── application.yml                #   Configuración de la app
 │   │
-│   └── test/
-│       └── java/com/davivienda/taskflow/
-│           └── application/service/      # Tests unitarios
-│               ├── AuthServiceTest.java
-│               ├── ProjectServiceTest.java
-│               └── TaskServiceTest.java
+│   └── test/java/com/davivienda/taskflow/
+│       └── application/service/               #   Tests unitarios
+│           ├── AuthServiceTest.java           #     18 tests
+│           ├── ProjectServiceTest.java        #     20 tests
+│           └── TaskServiceTest.java           #     21 tests
 │
-├── Dockerfile                            # Imagen Docker
-├── pom.xml                              # Dependencias Maven
-└── README.md                            # Este archivo
+├── Dockerfile                                 #   Multi-stage build
+├── pom.xml                                    #   Dependencias Maven
+└── README.md                                  #   Este archivo
 ```
+
+---
+
+## 🗄️ Modelo de Datos
+
+### Entidades y Relaciones
+
+```
+┌──────────────┐         ┌─────────────────┐         ┌──────────────┐
+│     User     │         │  ProjectMember  │         │   Project    │
+├──────────────┤         ├─────────────────┤         ├──────────────┤
+│ id (PK,UUID) │────┐    │ id (PK,UUID)    │    ┌────│ id (PK,UUID) │
+│ email (UQ)   │    └───>│ userId (FK)     │    │    │ name         │
+│ password     │         │ projectId (FK)  │<───┘    │ description  │
+│ firstName    │         │ role (ENUM)     │         │ status(ENUM) │
+│ lastName     │         │ joinedAt        │         │ ownerId (FK) │
+│ role (ENUM)  │         └─────────────────┘         │ createdAt    │
+│ active       │                                     │ updatedAt    │
+│ createdAt    │                                     └──────┬───────┘
+└──────────────┘                                            │
+       │                                              ┌─────┴──────┐
+       │                                              │            │
+┌──────┴───────┐    ┌──────────────┐          ┌───────┴──────┐ ┌───┴────────┐
+│ RefreshToken │    │  TaskLabel   │          │ BoardColumn  │ │   Label    │
+├──────────────┤    ├──────────────┤          ├──────────────┤ ├────────────┤
+│ id (PK,UUID) │    │ taskId (FK)  │          │ id (PK,UUID) │ │ id (PK)    │
+│ token (UQ)   │    │ labelId (FK) │          │ projectId FK │ │ projectId  │
+│ userId (FK)  │    └──────────────┘          │ name         │ │ name       │
+│ expiresAt    │           │                  │ position     │ │ color      │
+│ revoked      │           │                  │ color        │ │ createdAt  │
+│ createdAt    │    ┌──────┴───────┐          └──────┬───────┘ └────────────┘
+└──────────────┘    │     Task     │                 │
+                    ├──────────────┤                 │
+                    │ id (PK,UUID) │<────────────────┘
+                    │ title        │
+                    │ description  │
+                    │ priority     │
+                    │ columnId(FK) │
+                    │ position     │
+                    │ dueDate      │
+                    │ assigneeId   │
+                    │ reporterId   │
+                    │ projectId FK │
+                    │ createdAt    │
+                    │ updatedAt    │
+                    └──────────────┘
+```
+
+### Enums
+
+| Enum | Valores | Uso |
+|------|---------|-----|
+| `GlobalRole` | ADMIN, MEMBER | Rol global del usuario |
+| `ProjectRole` | PROJECT_ADMIN, PROJECT_MEMBER | Rol dentro de un proyecto |
+| `ProjectStatus` | ACTIVE, ARCHIVED | Estado del proyecto |
+| `TaskPriority` | LOW, MEDIUM, HIGH, URGENT | Prioridad de la tarea |
 
 ---
 
 ## ⚙️ Configuración
 
 ### Variables de Entorno
-
-El backend utiliza las siguientes variables de entorno:
 
 | Variable | Descripción | Default | Requerido |
 |----------|-------------|---------|-----------|
@@ -238,29 +286,26 @@ El backend utiliza las siguientes variables de entorno:
 | `JWT_SECRET` | Clave secreta para JWT (256+ bits) | - | ✅ |
 | `JWT_ACCESS_EXPIRATION` | Expiración del access token (ms) | `86400000` (24h) | ❌ |
 | `JWT_REFRESH_EXPIRATION` | Expiración del refresh token (ms) | `604800000` (7d) | ❌ |
-| `SHOW_SQL` | Mostrar queries SQL | `false` | ❌ |
+| `SHOW_SQL` | Mostrar queries SQL en consola | `false` | ❌ |
 | `LOG_LEVEL` | Nivel de logging | `INFO` | ❌ |
 
-### application.properties
+### Configuración (application.yml)
 
-```properties
-# Database
-spring.datasource.url=jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:taskflow}
-spring.datasource.username=${DB_USER:taskflow_user}
-spring.datasource.password=${DB_PASSWORD:taskflow_pass}
+```yaml
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:taskflow}
+    username: ${DB_USER:taskflow_user}
+    password: ${DB_PASSWORD:taskflow_pass}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: ${SHOW_SQL:false}
 
-# JPA
-spring.jpa.hibernate.ddl-auto=update
-spring.jpa.show-sql=${SHOW_SQL:false}
-spring.jpa.properties.hibernate.format_sql=true
-
-# JWT
-jwt.secret=${JWT_SECRET:default-secret-key}
-jwt.access-expiration=${JWT_ACCESS_EXPIRATION:86400000}
-jwt.refresh-expiration=${JWT_REFRESH_EXPIRATION:604800000}
-
-# Logging
-logging.level.com.davivienda=${LOG_LEVEL:INFO}
+jwt:
+  secret: ${JWT_SECRET:default-secret-key}
+  access-expiration: ${JWT_ACCESS_EXPIRATION:86400000}
+  refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
 ```
 
 ---
@@ -271,41 +316,38 @@ logging.level.com.davivienda=${LOG_LEVEL:INFO}
 
 ```bash
 # Desde la raíz del proyecto
-docker compose up -d
+docker-compose up -d
 
 # Ver logs
-docker compose logs -f backend
+docker-compose logs -f backend
 
 # Detener
-docker compose down
+docker-compose down
 ```
 
-El backend estará disponible en: **http://localhost:8080**
+Backend disponible en: **http://localhost:8080**
 
 ### Opción 2: Maven Local
 
-**Requisitos:**
-- Java 17+
-- Maven 3.8+
-- PostgreSQL 16
-
 ```bash
-# 1. Instalar dependencias
+# Requisitos: Java 17+, Maven 3.8+, PostgreSQL 16 corriendo
+
+# Instalar dependencias y compilar
 mvn clean install -DskipTests
 
-# 2. Ejecutar con perfil de desarrollo
+# Ejecutar
 mvn spring-boot:run
 
-# 3. O compilar y ejecutar el JAR
+# O compilar y ejecutar JAR
 mvn clean package -DskipTests
 java -jar target/taskflow-backend-1.0.0.jar
 ```
 
-### Opción 3: IDE (IntelliJ IDEA / Eclipse)
+### Opción 3: IDE (IntelliJ IDEA / VS Code)
 
 1. Importar como proyecto Maven
 2. Configurar variables de entorno
-3. Ejecutar la clase `TaskflowApplication.java`
+3. Ejecutar `TaskflowApplication.java`
 
 ---
 
@@ -313,157 +355,132 @@ java -jar target/taskflow-backend-1.0.0.jar
 
 ### Pruebas Unitarias
 
-El proyecto cuenta con **59 pruebas unitarias** con **100% de cobertura** en la capa de servicios.
+**59 pruebas unitarias** con **100% de cobertura** en la capa de servicios (Application Layer).
+
+#### Estadísticas
+
+| Servicio | Tests | Categorías | Cobertura |
+|----------|-------|------------|-----------|
+| **AuthService** | 18 | Registration, Login, RefreshToken, Logout, Integration | 100% |
+| **ProjectService** | 20 | Create, GetById, GetList, Update, Archive, AddMember, RemoveMember | 100% |
+| **TaskService** | 21 | Create, Get, Update, Delete, Move, Assign, Filter | 100% |
+| **TOTAL** | **59** | **15 categorías** | **100%** |
+
+#### Tecnologías de Testing
+
+| Tecnología | Propósito |
+|-----------|-----------|
+| **JUnit 5** | Framework de testing |
+| **Mockito** | Mocking de dependencias (puertos/repositorios) |
+| **AssertJ** | Aserciones fluidas y expresivas |
+| **@Nested** | Organización jerárquica de tests por funcionalidad |
+| **@DisplayName** | Nombres descriptivos en español/inglés |
 
 #### Ejecutar Tests
 
 ```bash
-# Todos los tests unitarios
-mvn test -Dtest="*ServiceTest"
+# Todos los tests
+mvn test
 
-# Una clase específica
+# Por servicio
 mvn test -Dtest="AuthServiceTest"
 mvn test -Dtest="ProjectServiceTest"
 mvn test -Dtest="TaskServiceTest"
 
-# Con reporte de cobertura (si JaCoCo está configurado)
+# Con reporte de cobertura
 mvn test jacoco:report
+# Ver reporte: target/site/jacoco/index.html
 ```
 
-#### Estadísticas de Tests
+#### Enfoque de Testing
 
-| Servicio | Tests | Cobertura |
-|----------|-------|-----------|
-| AuthService | 18 | 100% |
-| ProjectService | 20 | 100% |
-| TaskService | 21 | 100% |
-| **TOTAL** | **59** | **100%** |
+Los tests siguen el patrón **AAA (Arrange-Act-Assert)** y validan:
 
-#### Tecnologías de Testing
-
-- **JUnit 5** - Framework de testing
-- **Mockito** - Mocking de dependencias
-- **AssertJ** - Aserciones BDD-style
-- **@Nested** - Organización de tests
-- **@DisplayName** - Nombres descriptivos
-
-Ver documentación completa: [`/docs/PRUEBAS_UNITARIAS.md`](../docs/PRUEBAS_UNITARIAS.md)
+- **Flujos exitosos**: registro, login, CRUD, drag & drop
+- **Validaciones de negocio**: permisos, roles, duplicados
+- **Casos de error**: recursos no encontrados, acceso denegado, tokens inválidos
+- **Casos límite**: listas vacías, posiciones extremas, expiración de tokens
 
 ### Pruebas de Integración (Postman)
 
-Colección Postman con **34 endpoints** y **68 aserciones automáticas**.
-
-#### Ubicación
-```
-📁 postman/
-├── TaskFlow-API.postman_collection.json    # Colección completa
-├── TaskFlow-Environment.postman_environment.json  # Variables
-└── README.md                               # Guía de uso
-```
-
-#### Ejecutar con Postman
-1. Importar la colección y el entorno
-2. Ejecutar con **Collection Runner**
-3. Resultado esperado: **34/34 tests passed** ✅
-
-#### Ejecutar con Newman (CLI)
-```bash
-npm install -g newman
-newman run postman/TaskFlow-API.postman_collection.json \
-  -e postman/TaskFlow-Environment.postman_environment.json
-```
-
-Ver documentación completa: [`/postman/README.md`](../postman/README.md)
+**34 endpoints** con **68 aserciones** automáticas. Ver [`/postman/README.md`](../postman/README.md).
 
 ---
 
 ## 📡 API Endpoints
 
-### Base URL
-```
-http://localhost:8080
-```
+### Base URL: `http://localhost:8080`
 
-### Health Check
-```http
-GET /actuator/health
-```
-
-### Authentication
+### Authentication (`/api/auth`)
 
 | Método | Endpoint | Descripción | Auth |
 |--------|----------|-------------|------|
 | POST | `/api/auth/register` | Registro de usuario | ❌ |
 | POST | `/api/auth/login` | Inicio de sesión | ❌ |
-| POST | `/api/auth/refresh` | Renovar access token | ❌ |
+| POST | `/api/auth/refresh` | Renovar access token | ❌ (Refresh Token) |
 | POST | `/api/auth/logout` | Cerrar sesión | ✅ |
 | GET | `/api/auth/me` | Datos del usuario actual | ✅ |
 
-### Projects
+### Projects (`/api/projects`)
 
-| Método | Endpoint | Descripción | Auth |
-|--------|----------|-------------|------|
-| POST | `/api/projects` | Crear proyecto | ✅ |
-| GET | `/api/projects` | Listar proyectos | ✅ |
-| GET | `/api/projects/{id}` | Obtener proyecto | ✅ |
-| PUT | `/api/projects/{id}` | Actualizar proyecto | ✅ |
-| DELETE | `/api/projects/{id}/archive` | Archivar proyecto | ✅ |
+| Método | Endpoint | Descripción | Acceso |
+|--------|----------|-------------|--------|
+| POST | `/api/projects` | Crear proyecto | Autenticado |
+| GET | `/api/projects` | Listar proyectos del usuario | Autenticado |
+| GET | `/api/projects/{id}` | Detalle del proyecto | Miembro |
+| PUT | `/api/projects/{id}` | Actualizar proyecto | PROJECT_ADMIN |
+| DELETE | `/api/projects/{id}/archive` | Archivar proyecto | PROJECT_ADMIN |
 
-### Board Columns
+### Project Members (`/api/projects/{id}/members`)
 
-| Método | Endpoint | Descripción | Auth |
-|--------|----------|-------------|------|
-| POST | `/api/projects/{id}/columns` | Crear columna | ✅ |
-| GET | `/api/projects/{id}/columns` | Listar columnas | ✅ |
-| PUT | `/api/columns/{id}` | Actualizar columna | ✅ |
-| DELETE | `/api/columns/{id}` | Eliminar columna | ✅ |
+| Método | Endpoint | Descripción | Acceso |
+|--------|----------|-------------|--------|
+| POST | `/api/projects/{id}/members` | Agregar miembro | PROJECT_ADMIN |
+| GET | `/api/projects/{id}/members` | Listar miembros | Miembro |
+| PUT | `/api/projects/{id}/members/{userId}` | Cambiar rol | PROJECT_ADMIN |
+| DELETE | `/api/projects/{id}/members/{userId}` | Remover miembro | PROJECT_ADMIN |
 
-### Tasks
+### Board Columns (`/api/projects/{id}/columns`)
 
-| Método | Endpoint | Descripción | Auth |
-|--------|----------|-------------|------|
-| POST | `/api/projects/{id}/tasks` | Crear tarea | ✅ |
-| GET | `/api/projects/{id}/tasks` | Listar tareas | ✅ |
-| GET | `/api/projects/{id}/tasks/{taskId}` | Obtener tarea | ✅ |
-| PUT | `/api/projects/{id}/tasks/{taskId}` | Actualizar tarea | ✅ |
-| DELETE | `/api/projects/{id}/tasks/{taskId}` | Eliminar tarea | ✅ |
-| POST | `/api/projects/{id}/tasks/{taskId}/move` | Mover tarea (drag & drop) | ✅ |
-| POST | `/api/projects/{id}/tasks/{taskId}/labels` | Asignar label a tarea | ✅ |
+| Método | Endpoint | Descripción | Acceso |
+|--------|----------|-------------|--------|
+| POST | `/api/projects/{id}/columns` | Crear columna | PROJECT_ADMIN |
+| GET | `/api/projects/{id}/columns` | Listar columnas con tareas | Miembro |
+| PUT | `/api/columns/{id}` | Editar columna | PROJECT_ADMIN |
+| DELETE | `/api/columns/{id}` | Eliminar columna | PROJECT_ADMIN |
 
-### Labels
+### Tasks (`/api/projects/{id}/tasks`)
 
-| Método | Endpoint | Descripción | Auth |
-|--------|----------|-------------|------|
-| POST | `/api/projects/{id}/labels` | Crear label | ✅ |
-| GET | `/api/projects/{id}/labels` | Listar labels | ✅ |
-| GET | `/api/labels/{id}` | Obtener label | ✅ |
-| PUT | `/api/labels/{id}` | Actualizar label | ✅ |
-| DELETE | `/api/labels/{id}` | Eliminar label | ✅ |
+| Método | Endpoint | Descripción | Acceso |
+|--------|----------|-------------|--------|
+| POST | `/api/projects/{id}/tasks` | Crear tarea | Miembro |
+| GET | `/api/projects/{id}/tasks` | Listar tareas (filtros + paginación) | Miembro |
+| GET | `/api/projects/{id}/tasks/{taskId}` | Detalle de tarea | Miembro |
+| PUT | `/api/projects/{id}/tasks/{taskId}` | Editar tarea | Miembro |
+| DELETE | `/api/projects/{id}/tasks/{taskId}` | Eliminar tarea | PROJECT_ADMIN / Reporter |
+| POST | `/api/projects/{id}/tasks/{taskId}/move` | Mover tarea (drag & drop) | Miembro |
 
-### Project Members
+### Labels (`/api/projects/{id}/labels`)
 
-| Método | Endpoint | Descripción | Auth |
-|--------|----------|-------------|------|
-| POST | `/api/projects/{id}/members` | Agregar miembro | ✅ |
-| GET | `/api/projects/{id}/members` | Listar miembros | ✅ |
-| GET | `/api/projects/{id}/members/{userId}` | Obtener miembro | ✅ |
-| PUT | `/api/projects/{id}/members/{userId}` | Actualizar rol | ✅ |
-| DELETE | `/api/projects/{id}/members/{userId}` | Remover miembro | ✅ |
+| Método | Endpoint | Descripción | Acceso |
+|--------|----------|-------------|--------|
+| POST | `/api/projects/{id}/labels` | Crear etiqueta | Miembro |
+| GET | `/api/projects/{id}/labels` | Listar etiquetas | Miembro |
+| PUT | `/api/labels/{id}` | Editar etiqueta | PROJECT_ADMIN |
+| DELETE | `/api/labels/{id}` | Eliminar etiqueta | PROJECT_ADMIN |
 
-### Formato de Respuesta
+### Formato de Respuestas
 
-#### Éxito
+**Éxito:**
 ```json
 {
   "id": "uuid",
-  "name": "Project Name",
-  "description": "Description",
-  "createdAt": "2026-02-10T10:00:00",
-  "updatedAt": "2026-02-10T10:00:00"
+  "name": "Nombre",
+  "createdAt": "2026-02-10T10:00:00"
 }
 ```
 
-#### Error
+**Error:**
 ```json
 {
   "timestamp": "2026-02-10T10:00:00",
@@ -474,303 +491,143 @@ GET /actuator/health
 }
 ```
 
----
+### Documentación Interactiva
 
-## 🗄️ Base de Datos
-
-### Modelo de Datos
-
-```
-┌──────────────┐         ┌─────────────────┐         ┌──────────────┐
-│     User     │         │     Project     │         │     Task     │
-├──────────────┤         ├─────────────────┤         ├──────────────┤
-│ id (PK)      │────┐    │ id (PK)         │────┐    │ id (PK)      │
-│ email        │    │    │ name            │    │    │ title        │
-│ password     │    │    │ description     │    │    │ description  │
-│ firstName    │    │    │ status          │    │    │ priority     │
-│ lastName     │    │    │ ownerId (FK)    │────┘    │ projectId(FK)│
-│ role         │    │    │ createdAt       │         │ columnId(FK) │
-│ active       │    │    │ updatedAt       │         │ assigneeId   │
-│ createdAt    │    │    └─────────────────┘         │ reporterId   │
-└──────────────┘    │              │                 │ position     │
-                    │              │                 │ dueDate      │
-                    │    ┌─────────▼──────────┐      │ createdAt    │
-                    │    │  ProjectMember     │      │ updatedAt    │
-                    │    ├────────────────────┤      └──────────────┘
-                    │    │ id (PK)            │             │
-                    │    │ projectId (FK)     │             │
-                    └────┤ userId (FK)        │     ┌───────▼──────┐
-                         │ role               │     │ BoardColumn  │
-                         │ joinedAt           │     ├──────────────┤
-                         └────────────────────┘     │ id (PK)      │
-                                                    │ projectId(FK)│
-┌──────────────┐                                   │ name         │
-│ RefreshToken │                                   │ color        │
-├──────────────┤                                   │ position     │
-│ id (PK)      │                                   │ createdAt    │
-│ token        │                                   └──────────────┘
-│ userId (FK)  │
-│ expiresAt    │         ┌──────────────┐
-│ revoked      │         │    Label     │
-│ createdAt    │         ├──────────────┤
-└──────────────┘         │ id (PK)      │
-                         │ projectId(FK)│
-                         │ name         │
-                         │ color        │
-                         │ createdAt    │
-                         └──────────────┘
-```
-
-### Entidades Principales
-
-#### User
-- Usuarios del sistema
-- Roles: `ADMIN`, `MEMBER`
-- BCrypt para contraseñas
-
-#### Project
-- Proyectos de los usuarios
-- Estados: `ACTIVE`, `ARCHIVED`
-- Columnas Kanban por defecto
-
-#### Task
-- Tareas dentro de proyectos
-- Prioridades: `LOW`, `MEDIUM`, `HIGH`, `URGENT`
-- Sistema de posiciones para drag & drop
-
-#### ProjectMember
-- Relación many-to-many entre User y Project
-- Roles de proyecto: `PROJECT_ADMIN`, `PROJECT_MEMBER`
-
-#### BoardColumn
-- Columnas del tablero Kanban
-- Orden personalizable por posición
-
-#### Label
-- Etiquetas para organizar tareas
-- Colores personalizables (hex)
-
-#### RefreshToken
-- Tokens de refresh para JWT
-- Sistema de rotación automática
-- Revocación de tokens
-
-### Migraciones
-
-El proyecto usa **JPA/Hibernate** con `ddl-auto=update` en desarrollo.
-
-Para producción, se recomienda:
-- Usar **Flyway** o **Liquibase**
-- Cambiar a `ddl-auto=validate`
-- Versionar scripts SQL
+- **Swagger UI**: http://localhost:8080/swagger-ui.html
+- **OpenAPI JSON**: http://localhost:8080/v3/api-docs
 
 ---
 
 ## 🔒 Seguridad
 
-### Autenticación JWT
-
-El sistema implementa autenticación **stateless** con JWT.
-
-#### Flujo de Autenticación
+### Autenticación JWT (Stateless)
 
 ```
-1. Usuario → POST /api/auth/login
-2. Backend valida credenciales
-3. Backend genera:
-   - Access Token (24h)
-   - Refresh Token (7d)
-4. Cliente almacena tokens
-5. Cliente envía Access Token en cada request:
-   Authorization: Bearer {token}
-6. Cuando expira Access Token:
-   - POST /api/auth/refresh con Refresh Token
-   - Backend rota Refresh Token (seguridad)
-   - Retorna nuevo Access Token
+1. Usuario → POST /api/auth/login (email + password)
+2. Backend valida credenciales (BCrypt)
+3. Backend genera Access Token (24h) + Refresh Token (7d)
+4. Cliente almacena tokens (Expo Secure Store — cifrado)
+5. Cliente envía en cada request: Authorization: Bearer {accessToken}
+6. Cuando expira el Access Token:
+   → POST /api/auth/refresh con Refresh Token
+   → Backend rota el Refresh Token (seguridad)
+   → Retorna nuevos tokens
 ```
 
-#### Ejemplo de Uso
+### Mecanismos de Seguridad
 
-```bash
-# 1. Login
-curl -X POST http://localhost:8080/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "admin@taskflow.com",
-    "password": "Admin123"
-  }'
+| Mecanismo | Implementación |
+|-----------|----------------|
+| **Cifrado de contraseñas** | BCrypt (factor 10) |
+| **Firma de tokens** | HMAC-SHA256 (256+ bits) |
+| **Sesiones** | Stateless (sin estado en servidor) |
+| **Rotación de tokens** | Refresh token se invalida al renovar |
+| **Validación de inputs** | Bean Validation (`@Valid`, `@NotBlank`, etc.) |
+| **CORS** | Configurado para orígenes permitidos |
+| **Manejo de errores** | GlobalExceptionHandler (sin stack traces expuestos) |
 
-# Respuesta:
-{
-  "accessToken": "eyJhbGciOiJIUzI1NiIs...",
-  "refreshToken": "dXVpZC1yZWZyZXNo...",
-  "tokenType": "Bearer",
-  "expiresIn": 86400000
-}
-
-# 2. Request autenticado
-curl http://localhost:8080/api/projects \
-  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIs..."
-```
-
-### Configuración de Seguridad
-
-#### CORS
-- Configurado para permitir `http://localhost:3000` (frontend)
-- Métodos: GET, POST, PUT, DELETE, OPTIONS
-- Headers: Authorization, Content-Type
-
-#### Endpoints Públicos
-- `/api/auth/register`
-- `/api/auth/login`
-- `/api/auth/refresh`
-- `/actuator/health`
-
-#### Endpoints Protegidos
-- Todo lo demás requiere `Authorization: Bearer {token}`
-
-### Roles y Permisos
+### Sistema de Roles (RBAC)
 
 #### Roles Globales
-- **ADMIN**: Acceso total al sistema
+- **ADMIN**: Gestión total del sistema (usuarios, todos los proyectos)
 - **MEMBER**: Acceso solo a sus proyectos
 
-#### Roles de Proyecto
-- **PROJECT_ADMIN**: Puede gestionar proyecto y miembros
-- **PROJECT_MEMBER**: Solo puede ver y editar tareas
+#### Roles por Proyecto
+- **PROJECT_ADMIN**: Gestiona proyecto, miembros, columnas
+- **PROJECT_MEMBER**: Ve y edita tareas
 
 #### Matriz de Permisos
 
-| Acción | ADMIN | MEMBER | PROJECT_ADMIN | PROJECT_MEMBER |
-|--------|-------|--------|---------------|----------------|
-| Ver todos los proyectos | ✅ | ❌ | ❌ | ❌ |
-| Ver sus proyectos | ✅ | ✅ | ✅ | ✅ |
-| Crear proyecto | ✅ | ✅ | N/A | N/A |
-| Editar proyecto | ✅ | ❌ | ✅ | ❌ |
-| Archivar proyecto | ✅ | ❌ | ✅ | ❌ |
-| Agregar miembros | ✅ | ❌ | ✅ | ❌ |
-| Remover miembros | ✅ | ❌ | ✅ | ❌ |
-| Crear tarea | ✅ | ✅ | ✅ | ✅ |
-| Editar tarea | ✅ | ✅ | ✅ | ✅ |
-| Eliminar tarea | ✅ | Solo propias | ✅ | Solo propias |
-| Mover tarea | ✅ | ✅ | ✅ | ✅ |
+| Acción | ADMIN | PROJECT_ADMIN | PROJECT_MEMBER |
+|--------|-------|---------------|----------------|
+| Ver todos los proyectos | ✅ | ❌ | ❌ |
+| Ver sus proyectos | ✅ | ✅ | ✅ |
+| Crear proyecto | ✅ | N/A | N/A |
+| Editar proyecto | ✅ | ✅ | ❌ |
+| Archivar proyecto | ✅ | ✅ | ❌ |
+| Gestionar miembros | ✅ | ✅ | ❌ |
+| Crear/editar tareas | ✅ | ✅ | ✅ |
+| Eliminar tareas | ✅ | ✅ | Solo propias |
+| Mover tareas (drag & drop) | ✅ | ✅ | ✅ |
 
 ---
 
-## 🐛 Debug y Logs
+## 📝 Patrones de Diseño
 
-### Niveles de Log
+| Patrón | Dónde se aplica | Beneficio |
+|--------|----------------|-----------|
+| **Hexagonal (Ports & Adapters)** | Toda la arquitectura | Dominio aislado de infraestructura |
+| **Repository** | Output ports + JPA adapters | Abstracción de persistencia |
+| **DTO** | Request/Response objetos | Desacoplamiento API/dominio |
+| **Mapper** | Domain ↔ Entity ↔ DTO | Conversión limpia entre capas |
+| **Strategy (Specification)** | Filtrado dinámico de tareas | Queries flexibles y componibles |
+| **Factory** | Creación de proyectos + columnas default | Encapsulación de creación compleja |
+| **Builder** | Tokens JWT, respuestas complejas | Construcción paso a paso |
+| **Template Method** | Base operations en servicios CRUD | Reutilización de lógica común |
 
-```properties
-# application.properties
-logging.level.com.davivienda.taskflow=DEBUG
-logging.level.org.springframework.security=DEBUG
-logging.level.org.hibernate.SQL=DEBUG
+---
+
+## 📋 Reglas de Negocio Clave
+
+1. **Solo los miembros** del proyecto pueden ver y manipular sus tareas
+2. **Al crear un proyecto**, se crean automáticamente 4 columnas Kanban: TO_DO, IN_PROGRESS, IN_REVIEW, DONE
+3. **Al mover una tarea**, se recalculan las posiciones de todas las tareas en las columnas afectadas
+4. **Un ADMIN no puede eliminarse a sí mismo**
+5. **Al archivar un proyecto**, las tareas se mantienen pero no se pueden modificar
+6. **El Refresh Token se rota** en cada renovación para prevenir reutilización
+7. **Las etiquetas son únicas por nombre** dentro de un proyecto
+8. **La posición de las tareas** se gestiona con valores numéricos para facilitar el reordenamiento
+9. **El creador** de un proyecto se convierte automáticamente en PROJECT_ADMIN
+
+---
+
+## 🐛 Troubleshooting
+
+### Puerto 8080 en uso
+```bash
+# Cambiar puerto en docker-compose.yml
+ports:
+  - "8081:8080"
 ```
 
-### Ver Logs en Docker
-
+### PostgreSQL no conecta
 ```bash
-# Logs en tiempo real
-docker compose logs -f backend
-
-# Últimas 100 líneas
-docker compose logs --tail=100 backend
-
-# Logs de PostgreSQL
-docker compose logs postgres
+docker-compose ps                    # Verificar estado
+docker-compose logs postgres         # Ver logs
+docker-compose restart postgres      # Reiniciar
 ```
 
-### Activar SQL Logging
-
+### Limpiar y reconstruir
 ```bash
-# Variable de entorno
-export SHOW_SQL=true
-
-# O en docker-compose.yml
-environment:
-  SHOW_SQL: true
+docker-compose down -v               # Eliminar todo
+docker-compose build --no-cache backend  # Reconstruir
+docker-compose up -d                 # Levantar
 ```
 
 ---
 
 ## 📦 Build y Deploy
 
-### Build Docker Image
+### Dockerfile (Multi-stage)
 
-```bash
-docker build -t taskflow-backend:latest .
-```
+El Dockerfile usa **multi-stage build**:
+- **Stage 1**: JDK 17 — compilación con Maven
+- **Stage 2**: JRE 17 — solo runtime, usuario no-root
+- **Resultado**: imagen de ~200MB
 
-### Multi-stage Build
-
-El Dockerfile usa **multi-stage build** para:
-- ✅ Reducir tamaño de imagen (JRE vs JDK)
-- ✅ Separar build de runtime
-- ✅ Usar usuario no-root para seguridad
-
-**Tamaño final:** ~200MB
-
-### Deploy a Producción
-
-#### Checklist Pre-Deploy
+### Checklist para Producción
 
 - [ ] Cambiar `JWT_SECRET` a valor seguro (256+ bits)
-- [ ] Configurar `ddl-auto=validate`
-- [ ] Configurar backup de base de datos
-- [ ] Revisar y ajustar timeouts de JWT
+- [ ] Cambiar `ddl-auto` a `validate`
 - [ ] Configurar CORS para dominio de producción
 - [ ] Habilitar HTTPS
-- [ ] Configurar límites de rate limiting
-- [ ] Revisar logs y monitoreo
-
-#### Variables de Entorno Producción
-
-```bash
-DB_HOST=prod-postgres.example.com
-DB_PORT=5432
-DB_NAME=taskflow_prod
-DB_USER=taskflow_prod_user
-DB_PASSWORD=<strong-password>
-JWT_SECRET=<256-bit-secret-key>
-JWT_ACCESS_EXPIRATION=3600000  # 1 hora
-JWT_REFRESH_EXPIRATION=604800000  # 7 días
-SHOW_SQL=false
-LOG_LEVEL=WARN
-```
+- [ ] Reducir expiración de tokens (Access: 1h, Refresh: 7d)
+- [ ] Configurar backup de base de datos
+- [ ] Habilitar rate limiting
+- [ ] Configurar monitoreo (Actuator + Prometheus)
 
 ---
 
-## 🤝 Contribución
+## 👤 Autor
 
-### Convenciones de Código
-
-- **Java:** Google Java Style Guide
-- **Naming:** camelCase para métodos, PascalCase para clases
-- **Tests:** `should{ExpectedBehavior}When{Condition}`
-- **Commits:** Conventional Commits
-
-### Agregar Nueva Funcionalidad
-
-1. **Domain Layer:**
-   - Crear modelo en `domain/model/`
-   - Crear enum si es necesario
-   - Crear ports en `domain/port/in` y `out`
-
-2. **Application Layer:**
-   - Crear DTOs en `application/dto/`
-   - Crear Service en `application/service/`
-   - Implementar lógica de negocio
-
-3. **Infrastructure Layer:**
-   - Crear Controller en `infrastructure/adapter/in/rest/`
-   - Crear Repository en `infrastructure/adapter/out/persistence/`
-
-4. **Tests:**
-   - Crear test unitario en `src/test/`
-   - Seguir patrón AAA (Arrange-Act-Assert)
-   - Usar `@Nested` para organizar
-
-5. **Documentación:**
-   - Actualizar este README
-   - Agregar endpoint a colección Postman
+Prueba técnica desarrollada para **Davivienda**.
